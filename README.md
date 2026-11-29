@@ -3,6 +3,11 @@
 [![crates.io](https://img.shields.io/crates/v/brotli-decompressor.svg)](https://crates.io/crates/brotli-decompressor)
 [![Build Status](https://travis-ci.org/dropbox/rust-brotli-decompressor.svg?branch=master)](https://travis-ci.org/dropbox/rust-brotli-decompressor)
 
+## What's new in version 6.4.1
+
+* Return INVALID from BrotliDecoderErrorString for unknown codes.
+* Grow the ring buffer to the window once a regrowth would reach half of it.
+
 ## What's new in version 6.4.0
 
 * C Brotli allows BrotliDecoderDecompressStream to be called with next_out set to null if available_out is 0. Callers use this together with BrotliDecoderTakeOutput. Rust Brotli rejects these uses, making migrations a bit trickier.
