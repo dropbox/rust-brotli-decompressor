@@ -1269,4 +1269,12 @@ mod tests {
     let s = unsafe { core::slice::from_raw_parts(c_error_string(0), 10) };
     assert_eq!(s, &b"_NO_ERROR\0"[..]);
   }
+
+  #[test]
+  fn fresh_decoder_has_no_error() {
+    let state = unsafe { BrotliDecoderCreateInstance(None, None, core::ptr::null_mut()) };
+    assert_eq!(unsafe { BrotliDecoderGetErrorCode(state) } as i32,
+               BrotliDecoderErrorCode::BROTLI_DECODER_NO_ERROR as i32);
+    unsafe { BrotliDecoderDestroyInstance(state) };
+  }
 }
