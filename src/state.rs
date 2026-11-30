@@ -515,7 +515,7 @@ macro_rules! make_brotli_state {
            large_window: false,
            canny_ringbuffer_allocation: true,
            should_wrap_ringbuffer: false,
-           error_code: BrotliDecoderErrorCode::BROTLI_DECODER_SUCCESS,
+           error_code: BrotliDecoderErrorCode::BROTLI_DECODER_NO_ERROR,
            num_literal_htrees : 0,
            context_map : AllocU8::AllocatedMemory::default(),
            context_modes : AllocU8::AllocatedMemory::default(),
