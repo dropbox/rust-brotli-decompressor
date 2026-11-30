@@ -884,7 +884,7 @@ pub extern fn BrotliDecoderErrorString(c: BrotliDecoderErrorCode) -> *const u8 {
 #[export_name = "BrotliDecoderErrorString"]
 extern "C" fn BrotliDecoderErrorStringFromC(c: i32) -> *const u8 {
   match decoder_error_code(c) {
-    Some(code) => BrotliDecoderErrorString(code),
+    Some(code) => ::state::BrotliDecoderErrorName(code).as_ptr(),
     None => "INVALID\0".as_ptr(),
   }
 }
@@ -1262,7 +1262,11 @@ mod tests {
       let s = unsafe { core::slice::from_raw_parts(c_error_string(code), 8) };
       assert_eq!(s, &b"INVALID\0"[..]);
     }
-    let s = unsafe { core::slice::from_raw_parts(c_error_string(-13), 25) };
-    assert_eq!(s, &b"ERROR_FORMAT_WINDOW_BITS\0"[..]);
+    let s = unsafe { core::slice::from_raw_parts(c_error_string(-13), 26) };
+    assert_eq!(s, &b"_ERROR_FORMAT_WINDOW_BITS\0"[..]);
+    let s = unsafe { core::slice::from_raw_parts(c_error_string(-6), 23) };
+    assert_eq!(s, &b"_ERROR_FORMAT_CL_SPACE\0"[..]);
+    let s = unsafe { core::slice::from_raw_parts(c_error_string(0), 10) };
+    assert_eq!(s, &b"_NO_ERROR\0"[..]);
   }
 }
