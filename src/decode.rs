@@ -2093,8 +2093,9 @@ fn EnsureCompoundDictionaryInitialized<AllocU8: alloc::Allocator<u8>>(
 }
 
 // Prepares a copy of `length` bytes starting at compound dictionary address
-// `address` (0 = first byte of the first chunk). Returns false if the copy
-// would run off the end of the dictionary.
+// `address` (0 = first byte of the first chunk). The copy may continue into the
+// LZ77 window after exhausting the final dictionary chunk. Returns false
+// for an invalid starting address.
 #[cold]
 #[inline(never)]
 fn InitializeCompoundDictionaryCopy<AllocU8: alloc::Allocator<u8>>(
@@ -2102,10 +2103,10 @@ fn InitializeCompoundDictionaryCopy<AllocU8: alloc::Allocator<u8>>(
   address: usize,
   length: usize,
 ) -> bool {
-  EnsureCompoundDictionaryInitialized(addon);
-  if length > addon.total_size - address {
+  if address >= addon.total_size {
     return false;
   }
+  EnsureCompoundDictionaryInitialized(addon);
   let mut index = fast!((addon.block_map)[address >> addon.block_bits]) as usize;
   // Several chunks might be mapped to the same block index.
   while address as u32 >= fast!((addon.chunk_offsets)[index + 1]) {
@@ -2122,7 +2123,7 @@ fn InitializeCompoundDictionaryCopy<AllocU8: alloc::Allocator<u8>>(
 // stopping at the end of the ring buffer if necessary (the caller flushes
 // and re-invokes). An external chunk's bytes are `external`, whose size
 // BrotliDecompressStreamWithDictionary has checked. Returns the number of
-// bytes copied.
+// bytes copied, including any continuation into LZ77 history.
 #[cold]
 #[inline(never)]
 fn CopyFromCompoundDictionary<AllocU8: alloc::Allocator<u8>>(
@@ -2130,12 +2131,13 @@ fn CopyFromCompoundDictionary<AllocU8: alloc::Allocator<u8>>(
   ringbuffer: &mut [u8],
   ringbuffer_size: i32,
   pos: i32,
+  distance_code: i32,
   external: &[u8],
 ) -> i32 {
   let ringbuffer_size = ringbuffer_size as usize;
   let mut pos = pos as usize;
   let orig_pos = pos;
-  while addon.br_length != addon.br_copied {
+  while addon.br_length != addon.br_copied && addon.br_index < addon.num_chunks {
     let chunk = match addon.chunks[addon.br_index] {
       state::MaybeOwnedSlice::External(_) => external,
       ref chunk => chunk.slice(),
@@ -2161,6 +2163,19 @@ fn CopyFromCompoundDictionary<AllocU8: alloc::Allocator<u8>>(
     if pos == ringbuffer_size {
       break;
     }
+  }
+  // At the end of the dictionary, the original distance now addresses the
+  // beginning of the LZ77 window (RFC 9841 section 3.2). The caller has
+  // checked that this distance fits in the physical ring buffer, so the
+  // source has not been overwritten. Keep the same distance on resumption;
+  // br_copied counts both dictionary and history bytes.
+  if pos < ringbuffer_size && addon.br_copied != addon.br_length {
+    let remaining = (addon.br_length - addon.br_copied) as i32;
+    let (next_pos, next_remaining, _) = copy_wrap_or_overlapping(
+      ringbuffer, ringbuffer_size as i32, ringbuffer_size as i32 - 1,
+      pos as i32, remaining, distance_code);
+    addon.br_copied += (remaining - next_remaining) as usize;
+    pos = next_pos as usize;
   }
   (pos - orig_pos) as i32
 }
@@ -2558,6 +2573,65 @@ mod tests {
         BrotliResult::ResultFailure => panic!("decoding failed: {:?}", s.error_code),
       }
     }
+  }
+
+  // One compressed last metablock, one explicit distance-4 copy, no literals.
+  // The 1030-byte command crosses the dictionary boundary, overlaps its own
+  // output, and wraps the 1024-byte ring. No encoder dependency is needed.
+  fn crossing_dictionary_stream() -> std::vec::Vec<u8> {
+    let mut writer = BitWriter { bytes: std::vec::Vec::new(), bits: 0 };
+    writer.put(7, 33); // WBITS=10
+    writer.put(1, 1); // ISLAST
+    writer.put(1, 0); // ISLASTEMPTY
+    writer.put(2, 0); // MNIBBLES=4
+    writer.put(16, 1029); // MLEN-1
+    writer.put(3, 0); // One block type of each kind.
+    writer.put(6, 4 << 2); // NPOSTFIX=0, NDIRECT=4.
+    writer.put(2, 0); // Literal context mode.
+    writer.put(2, 0); // One literal tree and one distance tree.
+    for &(width, symbol) in &[(8, 0), (10, 389), (7, 19)] {
+      writer.put(2, 1); // Simple prefix code.
+      writer.put(2, 0); // One symbol (zero-bit code).
+      writer.put(width, symbol);
+    }
+    // Command 389: insert 0, copy base 582 with 9 extra bits, explicit distance.
+    writer.put(9, 1030 - 582);
+    writer.bytes
+  }
+
+  #[test]
+  fn compound_copy_crosses_dictionary_and_wraps() {
+    let stream = crossing_dictionary_stream();
+    let expected: std::vec::Vec<u8> = (0..1030).map(|i| b"abcd"[i & 3]).collect();
+    for &(in_chunk, out_chunk) in &[(1, 1), (3, 17), (4096, 4096)] {
+      for split in 0..=1 {
+        let mut s = counting_state(10);
+        if split == 0 {
+          assert!(s.attach_compound_dictionary_chunk(state::MaybeOwnedSlice::Borrowed(b"abcd")));
+        } else {
+          assert!(s.attach_compound_dictionary_chunk(state::MaybeOwnedSlice::Borrowed(b"ab")));
+          assert!(s.attach_compound_dictionary_chunk(state::MaybeOwnedSlice::Borrowed(b"cd")));
+        }
+        assert_eq!(decode_in_chunks(&mut s, &stream, in_chunk, out_chunk), expected);
+      }
+    }
+  }
+
+  #[test]
+  fn compound_copy_rejects_crossing_beyond_physical_ring() {
+    let mut s = counting_state(10);
+    assert!(s.attach_compound_dictionary_chunk(state::MaybeOwnedSlice::Borrowed(&[b'x'; 32])));
+    let mut rb = [0u8; 1024];
+    s.meta_block_remaining_len = 33;
+    // At a full window the maximum ordinary distance is 1008. The
+    // dictionary suffix is 32 bytes, so 1040 exceeds the physical ring.
+    let result = execute_dictionary_copy(
+      &mut s.compound_dictionary, &s.dictionary, s.context_lookup,
+      &mut s.dist_rb, &mut s.dist_rb_idx, &mut s.meta_block_remaining_len,
+      1008, &mut rb, 1024, 1023, 1040, 1008, 0, 33, &[]);
+    assert_eq!(result.unwrap_err() as i32,
+      BrotliDecoderErrorCode::BROTLI_DECODER_ERROR_COMPOUND_DICTIONARY as i32);
+    assert_eq!(s.meta_block_remaining_len, 33);
   }
 
   #[test]
@@ -3762,13 +3836,20 @@ fn execute_dictionary_copy<AllocU8: alloc::Allocator<u8>, AllocU32: alloc::Alloc
     let address = compound_dictionary_size - (distance_code - max_distance) as u32;
     let address = address as usize;
     let length = copy_len as usize;
-    // A dictionary of one chunk (the common case: one attached raw
-    // dictionary) whose copy ends before the ring buffer does is a plain
-    // slice copy, without the chunked block-map walk.
-    if compound_dictionary.num_chunks == 1 && ((rb_size - pos) as usize) > length {
-      if length > compound_dictionary.total_size - address {
+    let dictionary_remaining = compound_dictionary.total_size - address;
+    if length > dictionary_remaining {
+      // A crossing copy with a distance larger than the physical ring
+      // buffer can overwrite its own history before reaching that history.
+      // Do not allocate additional history: keep rejecting that case.
+      if distance_code > rb_size {
         return Err(BrotliDecoderErrorCode::BROTLI_DECODER_ERROR_COMPOUND_DICTIONARY);
       }
+      if copy_len > *meta_block_remaining_len {
+        return Err(BrotliDecoderErrorCode::BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_2);
+      }
+    } else if compound_dictionary.num_chunks == 1 && ((rb_size - pos) as usize) > length {
+      // Common case: one chunk and no crossing or ring-buffer exhaustion.
+      // Keep the existing direct slice-copy fast path.
       let chunk = match compound_dictionary.chunks[0] {
         state::MaybeOwnedSlice::External(_) => external_dictionary,
         ref chunk => chunk.slice(),
@@ -3790,7 +3871,8 @@ fn execute_dictionary_copy<AllocU8: alloc::Allocator<u8>, AllocU32: alloc::Alloc
     dist_rb[(*dist_rb_idx & 3) as usize] = distance_code;
     *dist_rb_idx += 1;
     *meta_block_remaining_len -= copy_len;
-    pos += CopyFromCompoundDictionary(compound_dictionary, rb, rb_size, pos, external_dictionary);
+    pos += CopyFromCompoundDictionary(compound_dictionary, rb, rb_size, pos,
+                                      distance_code, external_dictionary);
     return Ok((pos, pos >= rb_size));
   }
   if shared_dict.is_custom()
@@ -5271,6 +5353,7 @@ pub fn BrotliDecompressStreamWithDictionaryAndMetadata<AllocU8: alloc::Allocator
                   s.ringbuffer.slice_mut(),
                   rb_size,
                   pos,
+                  s.distance_code,
                   dictionary,
                 );
                 s.pos += copied;
