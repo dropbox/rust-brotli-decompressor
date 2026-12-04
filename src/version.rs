@@ -1,5 +1,7 @@
-pub(crate) const BROTLI_DECODER_VERSION: u32 = 0x0600_4001;
+#[allow(unused)]
+pub(crate) const BROTLI_DECODER_VERSION: u32 = 0x0600_4002;
 
+#[allow(unused)]
 const fn parse_version_component(component: &str) -> u32 {
     let bytes = component.as_bytes();
     let mut value = 0;
@@ -15,6 +17,7 @@ const fn parse_version_component(component: &str) -> u32 {
     value
 }
 
+#[allow(unused)]
 const fn cargo_package_version() -> u32 {
     let major = parse_version_component(env!("CARGO_PKG_VERSION_MAJOR"));
     let minor = parse_version_component(env!("CARGO_PKG_VERSION_MINOR"));

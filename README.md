@@ -3,6 +3,18 @@
 [![crates.io](https://img.shields.io/crates/v/brotli-decompressor.svg)](https://crates.io/crates/brotli-decompressor)
 [![Build Status](https://travis-ci.org/dropbox/rust-brotli-decompressor.svg?branch=master)](https://travis-ci.org/dropbox/rust-brotli-decompressor)
 
+## What's new in version 6.4.2
+
+* Fixed an edge case where streams encoded with certain compressors using a
+   custom dictionary would fail. A copy can now start in the dictionary and
+   continue into previously decoded output (#104).
+* Fixed a decoding failure on streams with long runs of dictionary commands
+  that produce no output. The decoder now counts down to a block switch only
+  when there is another block type to switch to.
+* BrotliDecoderErrorString now matches the reference C decoder error strings
+  with leading underscores like _ERROR_FORMAT_WINDOW_BITS, and a newly
+  constructed decoder has status set to BROTLI_DECODER_NO_ERROR before input.
+
 ## What's new in version 6.4.1
 
 * Return INVALID from BrotliDecoderErrorString for unknown codes.
