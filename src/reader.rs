@@ -96,6 +96,9 @@ impl<R: Read,
                                                                          AllocU32,
                                                                          AllocHC> {
   	fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
+       if self.0.error_if_invalid_data.is_none() {
+           return Err(Error::new(ErrorKind::InvalidData, "Invalid Data"));
+       }
        self.0.read(buf)
     }
 }
@@ -514,5 +517,24 @@ fn test_repeated_read_returns_zero() {
     data.clear();
 
 
+}
+
+#[cfg(feature="std")]
+#[test]
+fn test_read_after_error_keeps_failing() {
+    // Truncated "hello\n" cut after "hel"
+    let truncated: &[u8] = b"\x8f\x02\x80\x68\x65\x6c";
+    let mut reader = super::Decompressor::new(std::io::Cursor::new(truncated), 64);
+    let mut buf = [0u8; 5];
+    assert_eq!(reader.read(&mut buf).unwrap(), 3);
+    assert_eq!(&buf[..3], b"hel");
+    assert_eq!(reader.read(&mut buf).unwrap_err().kind(), ErrorKind::InvalidData);
+    assert_eq!(reader.read(&mut buf).unwrap_err().kind(), ErrorKind::InvalidData);
+
+    // Corrupt input (non-zero padding bits)
+    let corrupt: &[u8] = b"\x0e";
+    let mut reader = super::Decompressor::new(std::io::Cursor::new(corrupt), 64);
+    assert_eq!(reader.read(&mut buf).unwrap_err().kind(), ErrorKind::InvalidData);
+    assert_eq!(reader.read(&mut buf).unwrap_err().kind(), ErrorKind::InvalidData);
 }
 
