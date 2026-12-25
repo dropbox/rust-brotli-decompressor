@@ -102,6 +102,21 @@ impl<R: Read,
 
 
 #[cfg(not(any(feature="unsafe", not(feature="std"))))]
+/// A streaming Brotli decoder that accepts Large Window Brotli by default,
+/// unlike the reference C decoder.
+///
+/// To restrict the decoder to standard RFC 7932 window sizes, disable the
+/// extension before the first read:
+///
+/// ```
+/// extern crate brotli_decompressor;
+/// use brotli_decompressor::{Decompressor, BrotliDecoderParameter};
+///
+/// let mut decoder = Decompressor::new(&[][..], 4096);
+/// assert!(decoder.set_parameter(
+///     BrotliDecoderParameter::BROTLI_DECODER_PARAM_LARGE_WINDOW, 0
+/// ));
+/// ```
 pub struct Decompressor<R: Read>(DecompressorCustomAlloc<R,
                                                          <StandardAlloc
                                                           as Allocator<u8>>::AllocatedMemory,
@@ -171,6 +186,21 @@ impl<R: Read> Decompressor<R> {
 
 
 #[cfg(all(feature="unsafe", feature="std"))]
+/// A streaming Brotli decoder that accepts Large Window Brotli by default,
+/// unlike the reference C decoder.
+///
+/// To restrict the decoder to standard RFC 7932 window sizes, disable the
+/// extension before the first read:
+///
+/// ```
+/// extern crate brotli_decompressor;
+/// use brotli_decompressor::{Decompressor, BrotliDecoderParameter};
+///
+/// let mut decoder = Decompressor::new(&[][..], 4096);
+/// assert!(decoder.set_parameter(
+///     BrotliDecoderParameter::BROTLI_DECODER_PARAM_LARGE_WINDOW, 0
+/// ));
+/// ```
 pub struct Decompressor<R: Read>(DecompressorCustomAlloc<R,
                                                          <HeapAlloc<u8>
                                                           as Allocator<u8>>::AllocatedMemory,

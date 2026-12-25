@@ -115,6 +115,21 @@ impl<W: Write,
 
 
 #[cfg(not(any(feature="unsafe", not(feature="std"))))]
+/// A streaming Brotli decoder that accepts Large Window Brotli by default,
+/// unlike the reference C decoder.
+///
+/// To restrict the decoder to standard RFC 7932 window sizes, disable the
+/// extension before the first write:
+///
+/// ```
+/// extern crate brotli_decompressor;
+/// use brotli_decompressor::{DecompressorWriter, BrotliDecoderParameter};
+///
+/// let mut decoder = DecompressorWriter::new(Vec::<u8>::new(), 4096);
+/// assert!(decoder.set_parameter(
+///     BrotliDecoderParameter::BROTLI_DECODER_PARAM_LARGE_WINDOW, 0
+/// ));
+/// ```
 pub struct DecompressorWriter<W: Write>(DecompressorWriterCustomAlloc<W,
                                                          <StandardAlloc
                                                           as Allocator<u8>>::AllocatedMemory,
@@ -183,6 +198,21 @@ impl<W: Write> DecompressorWriter<W> {
 
 
 #[cfg(all(feature="unsafe", feature="std"))]
+/// A streaming Brotli decoder that accepts Large Window Brotli by default,
+/// unlike the reference C decoder.
+///
+/// To restrict the decoder to standard RFC 7932 window sizes, disable the
+/// extension before the first write:
+///
+/// ```
+/// extern crate brotli_decompressor;
+/// use brotli_decompressor::{DecompressorWriter, BrotliDecoderParameter};
+///
+/// let mut decoder = DecompressorWriter::new(Vec::<u8>::new(), 4096);
+/// assert!(decoder.set_parameter(
+///     BrotliDecoderParameter::BROTLI_DECODER_PARAM_LARGE_WINDOW, 0
+/// ));
+/// ```
 pub struct DecompressorWriter<W: Write>(DecompressorWriterCustomAlloc<W,
                                                          <HeapAlloc<u8>
                                                           as Allocator<u8>>::AllocatedMemory,
