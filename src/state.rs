@@ -527,6 +527,10 @@ impl <'brotli_state,
       AllocU8 : alloc::Allocator<u8>,
       AllocU32 : alloc::Allocator<u32>,
       AllocHC : alloc::Allocator<HuffmanCode> > BrotliState<AllocU8, AllocU32, AllocHC> {
+    /// Creates a decoder that accepts Large Window Brotli streams by default.
+    ///
+    /// The reference C decoder disables this extension by default. Use
+    /// `BrotliState::new_strict` to accept only standard RFC 7932 window sizes.
     pub fn new(alloc_u8 : AllocU8,
            alloc_u32 : AllocU32,
            alloc_hc : AllocHC) -> Self{
@@ -535,6 +539,11 @@ impl <'brotli_state,
         BrotliInitBitReader(&mut retval.br);
         retval
     }
+    /// Creates a decoder with a custom dictionary and Large Window Brotli enabled.
+    ///
+    /// To match the reference C decoder's window-size default, call
+    /// `set_parameter(BrotliDecoderParameter::BROTLI_DECODER_PARAM_LARGE_WINDOW, 0)`
+    /// before processing compressed input.
     pub fn new_with_custom_dictionary(alloc_u8 : AllocU8,
            alloc_u32 : AllocU32,
            alloc_hc : AllocHC,
@@ -557,6 +566,8 @@ impl <'brotli_state,
         }
         retval
     }
+    /// Creates a decoder with Large Window Brotli disabled, as in the reference C
+    /// decoder. Standard RFC 7932 streams remain supported.
     pub fn new_strict(alloc_u8 : AllocU8,
            alloc_u32 : AllocU32,
            alloc_hc : AllocHC) -> Self{
