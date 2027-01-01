@@ -29,6 +29,13 @@ pub fn write_all<ErrType, OutputType>(w: &mut OutputType, buf: &[u8]) -> Result<
   Ok(())
 }
 
+// io::Error is not Clone: rebuild the error that the std wrappers return for
+// invalid data.
+#[cfg(feature="std")]
+pub(crate) fn copy_invalid_data_error(e: &io::Error) -> io::Error {
+  io::Error::new(e.kind(), "Invalid Data")
+}
+
 #[cfg(feature="std")]
 pub struct IntoIoReader<InputType: Read>(pub InputType);
 

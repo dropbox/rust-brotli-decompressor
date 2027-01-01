@@ -10,6 +10,8 @@ use state::BrotliDecoderParameter;
 // use io_wrappers::write_all;
 pub use io_wrappers::{CustomRead, CustomWrite};
 #[cfg(feature="std")]
+use io_wrappers::copy_invalid_data_error;
+#[cfg(feature="std")]
 pub use io_wrappers::{IntoIoReader, IoReaderWrapper, IoWriterWrapper};
 pub use super::decode::{BrotliDecompressStream, BrotliResult};
 pub use alloc::{AllocatedStackMemory, Allocator, SliceWrapper, SliceWrapperMut, StackAllocator};
@@ -36,7 +38,7 @@ impl<R: Read,
 
     pub fn new(r: R, buffer : BufferType,
                alloc_u8 : AllocU8, alloc_u32 : AllocU32, alloc_hc : AllocHC) -> Self {
-        DecompressorCustomAlloc::<R, BufferType, AllocU8, AllocU32, AllocHC>(
+        let mut ret = DecompressorCustomAlloc::<R, BufferType, AllocU8, AllocU32, AllocHC>(
           DecompressorCustomIo::<Error,
                                  IntoIoReader<R>,
                                  BufferType,
@@ -44,13 +46,15 @@ impl<R: Read,
                                                                   buffer,
                                                                   alloc_u8, alloc_u32, alloc_hc,
                                                                   Error::new(ErrorKind::InvalidData,
-                                                                             "Invalid Data")))
+                                                                             "Invalid Data")));
+        ret.0.repeat_errors_with(copy_invalid_data_error);
+        ret
     }
 
     pub fn new_with_custom_dictionary(r: R, buffer : BufferType,
                alloc_u8 : AllocU8, alloc_u32 : AllocU32, alloc_hc : AllocHC,
                dict: AllocU8::AllocatedMemory) -> Self {
-        DecompressorCustomAlloc::<R, BufferType, AllocU8, AllocU32, AllocHC>(
+        let mut ret = DecompressorCustomAlloc::<R, BufferType, AllocU8, AllocU32, AllocHC>(
           DecompressorCustomIo::<Error,
                                  IntoIoReader<R>,
                                  BufferType,
@@ -59,7 +63,9 @@ impl<R: Read,
                                                                                    alloc_u8, alloc_u32, alloc_hc,
                                                                                    dict,
                                                                                    Error::new(ErrorKind::InvalidData,
-                                                                                              "Invalid Data")))
+                                                                                              "Invalid Data")));
+        ret.0.repeat_errors_with(copy_invalid_data_error);
+        ret
     }
 
     pub fn attach_dictionary(&mut self, dict: AllocU8::AllocatedMemory) -> bool {
@@ -96,9 +102,6 @@ impl<R: Read,
                                                                          AllocU32,
                                                                          AllocHC> {
   	fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
-       if self.0.error_if_invalid_data.is_none() {
-           return Err(Error::new(ErrorKind::InvalidData, "Invalid Data"));
-       }
        self.0.read(buf)
     }
 }
@@ -263,6 +266,8 @@ pub struct DecompressorCustomIo<ErrType,
   input_len: usize,
   input: R,
   error_if_invalid_data: Option<ErrType>,
+  // Copies error_if_invalid_data, so that it can be returned more than once.
+  duplicate_error: Option<fn(&ErrType) -> ErrType>,
   state: BrotliState<AllocU8, AllocU32, AllocHC>,
   done: bool,
 }
@@ -297,8 +302,32 @@ impl<ErrType,
                                      alloc_hc,
                                      dict),
             error_if_invalid_data : Some(invalid_data_error_type),
+            duplicate_error : None,
             done: false,
         }
+    }
+
+    // By default the error passed to the constructor is returned only once,
+    // because ErrType need not be Clone; later calls after a decoding error
+    // return Ok. This makes read return a clone of it every time instead.
+    //
+    // A stream that ends early is an error, but the decoder is not failed: if
+    // the reader returns more data later, reading resumes.
+    pub fn repeat_errors(&mut self) where ErrType: Clone {
+      self.repeat_errors_with(<ErrType as Clone>::clone)
+    }
+
+    // The same as repeat_errors, for an ErrType that is not Clone: duplicate
+    // makes the error to return from the one passed to the constructor.
+    pub fn repeat_errors_with(&mut self, duplicate: fn(&ErrType) -> ErrType) {
+      self.duplicate_error = Some(duplicate);
+    }
+
+    fn invalid_data_error(&mut self) -> Option<ErrType> {
+      match self.duplicate_error {
+        Some(duplicate) => self.error_if_invalid_data.as_ref().map(duplicate),
+        None => self.error_if_invalid_data.take(),
+      }
     }
 
     // Attaches an additional raw LZ77 prefix dictionary; only allowed before
@@ -342,6 +371,7 @@ impl<ErrType,
           input_offset: _io,
           input_len: _il,
           error_if_invalid_data:_eiid,
+          duplicate_error:_de,
           input,
           done: _done,
         } =>{
@@ -417,7 +447,7 @@ impl<ErrType,
               return Err(e);
             },
             Ok(size) => if size == 0 {
-              return self.error_if_invalid_data.take().map(|e| Err(e)).unwrap_or(Ok(0));
+              return self.invalid_data_error().map(|e| Err(e)).unwrap_or(Ok(0));
             }else {
               self.input_len += size;
               avail_in = self.input_len - self.input_offset;
@@ -433,12 +463,12 @@ impl<ErrType,
                     self.done = true;
                 } else if self.input_len != self.input_offset {
                     // Did not consume entire input; report error.
-                    return self.error_if_invalid_data.take().map(|e| Err(e)).unwrap_or(Ok(output_offset));
+                    return self.invalid_data_error().map(|e| Err(e)).unwrap_or(Ok(output_offset));
                 }
             }
             return Ok(output_offset);
         }
-        BrotliResult::ResultFailure => return self.error_if_invalid_data.take().map(|e| Err(e)).unwrap_or(Ok(0)),
+        BrotliResult::ResultFailure => return self.invalid_data_error().map(|e| Err(e)).unwrap_or(Ok(0)),
       }
     }
     Ok(output_offset)

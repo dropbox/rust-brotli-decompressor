@@ -11,6 +11,8 @@ use state::BrotliDecoderParameter;
 // use io_wrappers::write_all;
 pub use io_wrappers::{CustomWrite};
 #[cfg(feature="std")]
+use io_wrappers::copy_invalid_data_error;
+#[cfg(feature="std")]
 pub use io_wrappers::{IntoIoWriter, IoWriterWrapper};
 pub use super::decode::{BrotliDecompressStream, BrotliResult};
 pub use alloc::{AllocatedStackMemory, Allocator, SliceWrapper, SliceWrapperMut, StackAllocator};
@@ -42,7 +44,7 @@ impl<W: Write,
     }
     pub fn new_with_custom_dictionary(w: W, buffer : BufferType,
                alloc_u8 : AllocU8, alloc_u32 : AllocU32, alloc_hc : AllocHC, dict: AllocU8::AllocatedMemory) -> Self {
-        DecompressorWriterCustomAlloc::<W, BufferType, AllocU8, AllocU32, AllocHC>(
+        let mut ret = DecompressorWriterCustomAlloc::<W, BufferType, AllocU8, AllocU32, AllocHC>(
           DecompressorWriterCustomIo::<Error,
                                  IntoIoWriter<W>,
                                  BufferType,
@@ -51,7 +53,9 @@ impl<W: Write,
                                                                   alloc_u8, alloc_u32, alloc_hc,
                                                                   dict,
                                                                   Error::new(ErrorKind::InvalidData,
-                                                                             "Invalid Data")))
+                                                                             "Invalid Data")));
+        ret.0.repeat_errors_with(copy_invalid_data_error);
+        ret
     }
 
     pub fn attach_dictionary(&mut self, dict: AllocU8::AllocatedMemory) -> bool {
@@ -74,10 +78,9 @@ impl<W: Write,
         &mut self.0.get_mut().0
     }
     pub fn into_inner(self) -> Result<W, W> {
-        let failed = self.0.error_if_invalid_data.is_none();
         match self.0.into_inner() {
-            Ok(w) if !failed => Ok(w.0),
-            Ok(w) | Err(w) => Err(w.0),
+            Ok(w) => Ok(w.0),
+            Err(w) => Err(w.0),
         }
     }
 }
@@ -92,9 +95,6 @@ impl<W: Write,
                                                                          AllocU32,
                                                                          AllocHC> {
   	fn write(&mut self, buf: &[u8]) -> Result<usize, Error> {
-       if self.0.error_if_invalid_data.is_none() {
-           return Err(Error::new(ErrorKind::InvalidData, "Invalid Data"));
-       }
        self.0.write(buf)
     }
   	fn flush(&mut self) -> Result<(), Error> {
@@ -113,9 +113,6 @@ impl<W: Write,
                                                                          AllocU32,
                                                                          AllocHC> {
     pub fn close(&mut self) -> Result<(), Error>{
-        if self.0.error_if_invalid_data.is_none() {
-            return Err(Error::new(ErrorKind::InvalidData, "Invalid Data"));
-        }
         self.0.close()
     }
 }
@@ -282,6 +279,8 @@ pub struct DecompressorWriterCustomIo<ErrType,
   total_out: usize,
   output: Option<W>,
   error_if_invalid_data: Option<ErrType>,
+  // Copies error_if_invalid_data, so that it can be returned more than once.
+  duplicate_error: Option<fn(&ErrType) -> ErrType>,
   state: BrotliState<AllocU8, AllocU32, AllocHC>,
 }
 
@@ -325,6 +324,7 @@ impl<ErrType,
                                                                  alloc_hc,
                                                                  dict),
             error_if_invalid_data : Some(invalid_data_error_type),
+            duplicate_error : None,
         }
     }
     pub fn close(&mut self) -> Result<(), ErrType>{
@@ -351,14 +351,38 @@ impl<ErrType,
             Err(e) => return Err(e),
            }
            match ret {
-           BrotliResult::NeedsMoreInput => return self.error_if_invalid_data.take().map(|e|Err(e)).unwrap_or(Ok(())),
+           BrotliResult::NeedsMoreInput => return self.invalid_data_error().map(|e|Err(e)).unwrap_or(Ok(())),
            BrotliResult::NeedsMoreOutput => {},
            BrotliResult::ResultSuccess => {
                return Ok(());
            },
-           BrotliResult::ResultFailure => return self.error_if_invalid_data.take().map(|e|Err(e)).unwrap_or(Ok(()))
+           BrotliResult::ResultFailure => return self.invalid_data_error().map(|e|Err(e)).unwrap_or(Ok(()))
            }
         }
+    }
+
+    // By default the error passed to the constructor is returned only once,
+    // because ErrType need not be Clone; later calls after a decoding error
+    // return Ok. This makes write and close return a clone of it every time
+    // instead, and into_inner return Err.
+    //
+    // Closing before the end of the stream is an error, but the decoder is not
+    // failed: the rest of the stream can still be written.
+    pub fn repeat_errors(&mut self) where ErrType: Clone {
+      self.repeat_errors_with(<ErrType as Clone>::clone)
+    }
+
+    // The same as repeat_errors, for an ErrType that is not Clone: duplicate
+    // makes the error to return from the one passed to the constructor.
+    pub fn repeat_errors_with(&mut self, duplicate: fn(&ErrType) -> ErrType) {
+      self.duplicate_error = Some(duplicate);
+    }
+
+    fn invalid_data_error(&mut self) -> Option<ErrType> {
+      match self.duplicate_error {
+        Some(duplicate) => self.error_if_invalid_data.as_ref().map(duplicate),
+        None => self.error_if_invalid_data.take(),
+      }
     }
 
     // Attaches an additional raw LZ77 prefix dictionary; only allowed before
@@ -457,7 +481,7 @@ impl<ErrType,
           BrotliResult::ResultSuccess => {
               return Ok(input_offset);
           }
-          BrotliResult::ResultFailure => return self.error_if_invalid_data.take().map(|e|Err(e)).unwrap_or(Ok(0)),
+          BrotliResult::ResultFailure => return self.invalid_data_error().map(|e|Err(e)).unwrap_or(Ok(0)),
        }
         if avail_in == 0 {
            break
