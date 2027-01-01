@@ -3,6 +3,12 @@
 [![crates.io](https://img.shields.io/crates/v/brotli-decompressor.svg)](https://crates.io/crates/brotli-decompressor)
 [![Build Status](https://travis-ci.org/dropbox/rust-brotli-decompressor.svg?branch=master)](https://travis-ci.org/dropbox/rust-brotli-decompressor)
 
+## What's new in version 6.4.3
+
+* The crate published on crates.io no longer includes the tests, examples and
+  test tooling, which makes it smaller to vendor and audit. To run the tests,
+  use a checkout of the git repository (see [Running the tests](#running-the-tests)).
+
 ## What's new in version 6.4.2
 
 * Fixed an edge case where streams encoded with certain compressors using a
@@ -164,6 +170,14 @@ b
 * Legacy Custom dictionaries (mostly useful for testing multithreaded brotli encoding and experimentation)
 * New mechanism to request that the library should only depend on custom allocations: the --no-default-features flag since --features=std is on by default.
 * Fully compatible C FFI to match the https://github.com/google/brotli C API and become a drop-in replacement
+
+## Running the tests
+
+Run `cargo test` from a checkout of the
+[git repository](https://github.com/dropbox/rust-brotli-decompressor). The
+package on crates.io leaves out the tests and their data, so `cargo test` does
+not work there. Distributions that run the tests as part of their build should
+use the source from git.
 
 ## Differential testing against the C implementation
 

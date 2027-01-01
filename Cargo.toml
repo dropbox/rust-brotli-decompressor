@@ -1,6 +1,6 @@
 [package]
 name = "brotli-decompressor"
-version = "6.4.2"
+version = "6.4.3"
 edition = "2015"
 
 authors = ["Daniel Reiter Horn <danielrh@dropbox.com>", "The Brotli Authors"]
@@ -11,7 +11,8 @@ homepage = "https://github.com/dropbox/rust-brotli-decompressor"
 repository = "https://github.com/dropbox/rust-brotli-decompressor"
 keywords = ["brotli", "decompression", "lz77", "huffman", "nostd"]
 readme = "README.md"
-# Tests, test data and tooling are not part of the published package.
+# Tests, test data and tooling are not part of the published package: run the
+# tests from a git checkout. New test files need to be listed here.
 exclude = [
   "testdata/*",
   "tests/*",
@@ -19,6 +20,7 @@ exclude = [
   "examples/*",
   "src/test.rs",
   "src/test_metadata.rs",
+  "src/bit_reader/regression_tests.rs",
   "src/huffman/tests.rs",
   "src/bin/error_handling_tests.rs",
   "src/bin/ffi_stream_tests.rs",

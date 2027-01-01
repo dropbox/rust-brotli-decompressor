@@ -1,5 +1,5 @@
 #[allow(unused)]
-pub(crate) const BROTLI_DECODER_VERSION: u32 = 0x0600_4002;
+pub(crate) const BROTLI_DECODER_VERSION: u32 = 0x0600_4003;
 
 #[allow(unused)]
 const fn parse_version_component(component: &str) -> u32 {
