@@ -1,6 +1,6 @@
 [package]
 name = "brotli-decompressor"
-version = "6.4.2"
+version = "6.4.3"
 edition = "2015"
 
 authors = ["Daniel Reiter Horn <danielrh@dropbox.com>", "The Brotli Authors"]
@@ -20,6 +20,7 @@ exclude = [
   "src/test.rs",
   "src/test_metadata.rs",
   "src/huffman/tests.rs",
+  "src/bit_reader/regression_tests.rs",
   "src/bin/error_handling_tests.rs",
   "src/bin/ffi_stream_tests.rs",
   "src/bin/integration_tests.rs",

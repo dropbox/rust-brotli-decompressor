@@ -3,6 +3,12 @@
 [![crates.io](https://img.shields.io/crates/v/brotli-decompressor.svg)](https://crates.io/crates/brotli-decompressor)
 [![Build Status](https://travis-ci.org/dropbox/rust-brotli-decompressor.svg?branch=master)](https://travis-ci.org/dropbox/rust-brotli-decompressor)
 
+## What's new in version 6.4.3
+
+* The crate published on crates.io no longer includes the tests, examples and
+   test tooling. To run the tests, use a checkout of the git repository
+   https://github.com/dropbox/rust-brotli-decompressor
+
 ## What's new in version 6.4.2
 
 * Fixed an edge case where streams encoded with certain compressors using a
