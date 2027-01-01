@@ -74,9 +74,10 @@ impl<W: Write,
         &mut self.0.get_mut().0
     }
     pub fn into_inner(self) -> Result<W, W> {
+        let failed = self.0.error_if_invalid_data.is_none();
         match self.0.into_inner() {
-            Ok(w) => Ok(w.0),
-            Err(w) => Err(w.0),
+            Ok(w) if !failed => Ok(w.0),
+            Ok(w) | Err(w) => Err(w.0),
         }
     }
 }
@@ -91,6 +92,9 @@ impl<W: Write,
                                                                          AllocU32,
                                                                          AllocHC> {
   	fn write(&mut self, buf: &[u8]) -> Result<usize, Error> {
+       if self.0.error_if_invalid_data.is_none() {
+           return Err(Error::new(ErrorKind::InvalidData, "Invalid Data"));
+       }
        self.0.write(buf)
     }
   	fn flush(&mut self) -> Result<(), Error> {
@@ -109,6 +113,9 @@ impl<W: Write,
                                                                          AllocU32,
                                                                          AllocHC> {
     pub fn close(&mut self) -> Result<(), Error>{
+        if self.0.error_if_invalid_data.is_none() {
+            return Err(Error::new(ErrorKind::InvalidData, "Invalid Data"));
+        }
         self.0.close()
     }
 }
@@ -487,5 +494,37 @@ mod test {
         let e = decoder.write_all(contents).unwrap_err();
         assert!(e.kind() == std::io::ErrorKind::WriteZero);
         assert_eq!(decoder.get_ref().as_slice(), b"hello\n");
+    }
+
+    #[test]
+    fn error_after_failure() {
+        // Corrupt input: write, repeated write, close, and into_inner all fail.
+        let mut decoder = DecompressorWriter::new(Vec::new(), 64);
+        assert_eq!(
+            decoder.write_all(b"\x0e").unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            decoder.write(b"\x0e").unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            decoder.close().unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert!(decoder.into_inner().is_err());
+
+        // Truncated input: close fails repeatedly and into_inner returns Err.
+        let mut decoder = DecompressorWriter::new(Vec::new(), 64);
+        decoder.write_all(b"\x8f\x02\x80\x68\x65\x6c").unwrap();
+        assert_eq!(
+            decoder.close().unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            decoder.close().unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert!(decoder.into_inner().is_err());
     }
 }
